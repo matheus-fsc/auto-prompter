@@ -1,0 +1,3 @@
+# Reconhecimento de voz (segue a voz, cortar, limites). Instalado no .venv pelo install.sh.
+faster-whisper>=1.1,<2
+numpy>=1.24

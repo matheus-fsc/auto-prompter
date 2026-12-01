@@ -1,0 +1,11 @@
+# dados pessoais e gerados
+dados/
+config.local.json
+.run/
+.venv/
+*.mp4
+*.mkv
+*.wav
+__pycache__/
+*.pyc
+.chrome-prompter/

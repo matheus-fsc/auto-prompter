@@ -1,0 +1,3 @@
+# Bibliotecas CUDA para o faster-whisper rodar em GPU NVIDIA (sem instalar o CUDA no sistema).
+nvidia-cublas-cu12
+nvidia-cudnn-cu12>=9,<10

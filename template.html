@@ -1,0 +1,933 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Prompter · __TITULO__</title>
+<style>
+  :root { --fs: 44px; --w: 30ch; --guide: 14vh; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: #f2f2f2;
+    font-family: "Inter", "Noto Sans", system-ui, sans-serif; overflow: hidden; }
+  #viewport { position: absolute; inset: 0; overflow-y: scroll; scrollbar-width: none; }
+  #viewport::-webkit-scrollbar { display: none; }
+  #script { width: var(--w); max-width: calc(100vw - 32px); margin: 0 auto; font-size: var(--fs); line-height: 1.45;
+    padding-top: var(--guide); padding-bottom: calc(100vh + var(--tlh, 0px)); }
+  body.mirror #script { transform: scaleX(-1); }
+  .slide { margin-bottom: 1.4em; }
+  .tag { font-size: 0.38em; color: #6f8; letter-spacing: .06em; text-transform: uppercase;
+    border-top: 1px solid #333; padding-top: .6em; margin-bottom: .4em; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag .t { color: #888; font-weight: 400; margin-left: .6em; }
+  .tag .k { color: #6cf; font-weight: 400; margin-left: .6em; text-transform: none; }
+  .sec .tag { color: #fc6; }
+  p { margin: 0 0 .7em; }
+  body.vozmode .w.lido { color: #777; }
+  body.vozmode .w.agora { color: #fff; text-decoration: underline 3px #f55; text-underline-offset: 6px; }
+  #vozst.ok { color: #6f8; } #vozst.off { color: #f66; }
+  /* durante um take, os outros slides ficam apagados */
+  body.taking .slide:not(.ativo) { opacity: .18; }
+  /* faixa-guia: onde você lê (logo abaixo da câmera) */
+  #guide { position: fixed; left: 0; right: 0; top: calc(var(--guide) - 0.15em);
+    height: calc(var(--fs) * 1.45 + .3em); pointer-events: none;
+    border-top: 2px solid rgba(255,80,80,.55); background: rgba(255,255,255,.04); }
+  #fadeTop { position: fixed; left: 0; right: 0; top: 0; height: calc(var(--guide) - .2em);
+    background: linear-gradient(#000 40%, rgba(0,0,0,.6)); pointer-events: none; }
+  #cam { position: fixed; top: 4px; left: 50%; transform: translateX(-50%); font-size: 12px;
+    color: #555; pointer-events: none; }
+  #painel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; }
+  #hud { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 12px;
+    background: #141414; font-size: 13px; color: #bbb; border-top: 1px solid #333; }
+  #hud > span, #hud > label { white-space: nowrap; }
+  #hud .dica { margin-left: auto; color: #666; }
+  @media (max-width: 1100px) { #modo, #sync { display: none; } #hud { font-size: 12px; gap: 4px 10px; } }
+  @media (max-width: 760px) { #chips, #hud .dica { display: none; } .seg { max-width: 140px; } }
+  /* linha do tempo (L mostra/esconde) */
+  #tl { background: #0d0d0d; border-top: 1px solid #333;
+    z-index: 5; font-size: 12px; color: #aaa; }
+  body.semtl #tl { display: none; }
+  body.clean #tl { display: none; }
+  #tlTrack { display: flex; gap: 3px; align-items: stretch; overflow-x: auto; padding: 6px 10px 4px; scrollbar-width: thin; scrollbar-color: #444 #0d0d0d; }
+  .tlSlide { flex: none; display: grid; place-items: center; padding: 0 6px; color: #fc6; font-weight: 700;
+    border-left: 2px solid #333; margin-left: 4px; }
+  .seg { flex: none; border-radius: 6px; padding: 4px 7px; cursor: pointer; overflow: hidden; white-space: nowrap;
+    text-overflow: ellipsis; line-height: 1.35; border: 2px solid transparent; }
+  .seg span { color: #999; } .seg i { color: #8cf; font-style: normal; }
+  .seg.peca { background: #143a24; color: #cfe; } .seg.take { background: #1d2f45; color: #cde; }
+  .seg.falta { background: repeating-linear-gradient(45deg, #2a2a2a 0 6px, #222 6px 12px); color: #aaa; border-style: dashed; border-color: #444; }
+  .seg.sel { border-color: #fc6; border-style: solid; }
+  .seg.tocando { border-color: #f55; border-style: solid; box-shadow: 0 0 10px #f55; }
+  #tlAcoes { padding: 2px 10px 6px; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; min-height: 28px; }
+  #tlAcoes .dir { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  #tlAcoes button.exp { border-color: #3a6; color: #bfb; }
+  #tlAcoes button:disabled { opacity: .5; cursor: wait; }
+  #tlAcoes button { background: #222; color: #eee; border: 1px solid #444; border-radius: 6px; padding: 2px 10px; font: inherit; cursor: pointer; }
+  #tlAcoes button:hover { border-color: #fc6; }
+  #tlAcoes .dim { color: #666; }
+  body.vozmode .w.selw, .w.selw { background: rgba(255, 204, 102, .18); }
+  .w { cursor: pointer; border-radius: 4px; }
+  .w:hover { background: rgba(255,255,255,.08); }
+  .w.cursor { background: #fc6; color: #000 !important; box-shadow: -6px 0 0 #fc6; }
+  body.taking .w { cursor: default; }
+  body.clean #painel { display: none; }
+  #hud select { background: #222; color: #eee; border: 1px solid #444; border-radius: 6px;
+    padding: 4px 8px; font: inherit; }
+  #hud b { color: #fff; }
+  #status.on { color: #6f8; }
+  .over { color: #f66 !important; }
+  #sync.ok { color: #6f8; } #sync.off, #rec.off { color: #f66; }
+  #rec.rec { color: #fff; background: #c00; padding: 1px 8px; border-radius: 4px; font-weight: 700; }
+  #rec.warn { color: #fc6; }
+  #chips span { display: inline-block; margin-right: 4px; padding: 0 6px; border-radius: 4px;
+    background: #2a2a2a; color: #888; }
+  #chips span.ok { background: #143; color: #8f8; }
+  #chips span.parcial { background: #441; color: #fd6; }
+  #chips span.cur { outline: 1px solid #fc6; }
+  /* atalhos: escondidos; aparecem com ? */
+  #help { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 10;
+    background: #111; border: 1px solid #444; border-radius: 12px; padding: 18px 26px; font-size: 16px;
+    color: #bbb; line-height: 2; display: none; box-shadow: 0 10px 40px #000; }
+  body.ajuda #help { display: block; }
+  #help h3 { margin: 0 0 6px; color: #fff; font-size: 17px; }
+  kbd { background: #222; border: 1px solid #444; border-radius: 4px; padding: 0 4px; color: #ccc; }
+  #count { position: fixed; inset: 0; display: none; place-items: center; font-size: 30vh; color: #fc6;
+    background: rgba(0,0,0,.7); }
+  #msg { position: fixed; left: 50%; bottom: calc(var(--tlh, 0px) + 14px); z-index: 9; transform: translateX(-50%); max-width: 80vw;
+    background: #111; border: 1px solid #444; border-radius: 10px; padding: 14px 20px; font-size: 18px;
+    color: #ddd; display: none; text-align: center; line-height: 1.6; box-shadow: 0 6px 30px #000; }
+  #msg b { color: #fff; }
+  #player { position: fixed; inset: 0 0 var(--tlh, 0px) 0; background: rgba(0,0,0,.94); display: none; z-index: 8;
+    flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+  #player video { max-width: 90vw; max-height: 70vh; background: #000; }
+  #player div { color: #aaa; font-size: 15px; }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="script"></div></div>
+<div id="fadeTop"></div>
+<div id="guide"></div>
+<div id="cam">● câmera</div>
+<div id="count"></div>
+<div id="msg"></div>
+<div id="player"><video id="video" controls></video><div id="playerInfo"></div></div>
+<div id="help">
+  <h3>Atalhos</h3>
+  <kbd>Espaço</kbd> grava um pedaço (continua de onde parou) / termina o pedaço<br>
+  <b style="color:#fc6">Clique numa palavra</b> para gravar a partir dela (corta o pedaço ali, se já houver um)<br>
+  <kbd>Esc</kbd> descarta o pedaço que está gravando<br>
+  <kbd>Backspace</kbd> refaz o último pedaço · <kbd>X</kbd> <kbd>X</kbd> refaz o slide todo<br>
+  <kbd>P</kbd> ouve o slide (pedaços em sequência) · <kbd>J</kbd> junta tudo no vídeo final<br>
+  <b style="color:#fc6">Linha do tempo</b> (<kbd>L</kbd> mostra/esconde): clique num bloco ou <kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd><br>
+  &nbsp; pedaço: <kbd>Enter</kbd> ouvir · <kbd>R</kbd> regravar só ele · <kbd>Del</kbd> apagar · falta: <kbd>Enter</kbd> grava o trecho<br>
+  <kbd>E</kbd> exporta o vídeo editado (corta silêncios, emenda, ajusta volume) · <kbd>V</kbd> vê tudo em ordem (como o vídeo final) · no player: <kbd>PgUp</kbd><kbd>PgDn</kbd> pedaço anterior/próximo, <kbd>R</kbd> regrava o que está tocando<br>
+  <kbd>←</kbd> <kbd>→</kbd> slide anterior / próximo<br>
+  <kbd>T</kbd> rolagem: voz / roteiro / palavras por min · <kbd>↑</kbd> <kbd>↓</kbd> velocidade<br>
+  <kbd>G</kbd> gravação por trechos / contínua<br>
+  <kbd>+</kbd> <kbd>−</kbd> fonte · <kbd>[</kbd> <kbd>]</kbd> largura · <kbd>PgUp</kbd> <kbd>PgDn</kbd> altura da faixa<br>
+  <kbd>M</kbd> espelhar · <kbd>H</kbd> esconder rodapé · <kbd>F</kbd> tela cheia · <kbd>?</kbd> fechar esta ajuda
+</div>
+<div id="painel">
+<div id="tl"><div id="tlTrack"></div><div id="tlAcoes"></div></div>
+<div id="hud">
+  <label>Parte <select id="part"></select></label>
+  <span id="status">pausado</span>
+  <span id="modo"></span>
+  <span>slide <b id="cur">-</b> · <b id="slideT">0:00</b> / <span id="slideAlvo">0:00</span></span>
+  <span id="chips"></span>
+  <span id="sync"></span>
+  <span id="rec"></span>
+  <span id="vozst"></span>
+  <span class="dica"><kbd>?</kbd> atalhos</span>
+</div>
+</div>
+<script>
+const DATA = __DATA__;
+
+const $ = s => document.querySelector(s);
+const vp = $('#viewport'), script = $('#script'), root = document.documentElement;
+const online = location.protocol.startsWith('http');
+
+// partes do roteiro (cada pessoa ficou com uma)
+const META = __META__;
+const partOf = s => s.parte;
+const PARTS = [...META.partes, 'Tudo'];
+
+// rolagem "roteiro": cada slide rola no tempo previsto, ajustável pelo ritmo (%).
+// rolagem "wpm": velocidade constante em palavras por minuto.
+// gravação "trechos": um arquivo por slide. "continuo": um arquivo só, Espaço pausa.
+// 'mode' não é salvo: sempre abre seguindo a voz (T troca só nesta sessão)
+const KEYS = ['part', 'grav', 'ritmo', 'wpm', 'mirror', 'perfis'];
+// fonte, largura e altura da faixa ficam salvas separadamente para tela cheia e janela.
+// Tela cheia: faixa colada na webcam (topo) e coluna estreita = olhar quase na câmera.
+const LAYOUT = ['fs', 'w', 'guide'];
+const PADRAO = { cheia: { fs: 50, w: 24, guide: 8 }, janela: { fs: 44, w: 30, guide: 14 } };
+const saved = JSON.parse(localStorage.getItem('autoprompter-v1') || '{}');
+const st = Object.assign({ part: META.partes[0], mode: 'voz', grav: 'trechos', ritmo: 100, wpm: 170,
+  mirror: false, perfis: {} }, saved, { mode: 'voz' });
+const perfil = () => (innerHeight >= screen.height - 4 && innerWidth >= screen.width - 4) ? 'cheia' : 'janela';
+let perfilAtual = null;
+function aplicarPerfil() {
+  perfilAtual = perfil();
+  Object.assign(st, PADRAO[perfilAtual], st.perfis[perfilAtual] || {});
+}
+aplicarPerfil();
+const save = () => {
+  st.perfis[perfilAtual] = Object.fromEntries(LAYOUT.map(k => [k, st[k]]));
+  localStorage.setItem('autoprompter-v1', JSON.stringify(Object.fromEntries(KEYS.map(k => [k, st[k]]))));
+};
+
+const selPart = $('#part');
+PARTS.forEach(p => selPart.add(new Option(p, p)));
+const qParte = new URLSearchParams(location.search).get('parte');   // ?parte=Nome abre nessa parte
+if (qParte && PARTS.includes(qParte)) st.part = qParte;
+if (!PARTS.includes(st.part)) st.part = PARTS[0];
+selPart.value = st.part;
+selPart.onchange = () => { st.part = selPart.value; save(); render(); loadTakes(); selPart.blur(); };
+
+let words = 0, planned = 0, slides = [];
+const W0 = {}; { let n = 0; for (const s of DATA) { W0[s.page] = n; for (const p of s.paras) n += p.split(/\s+/).filter(Boolean).length; } }
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+function render() {
+  const list = DATA.filter(s => st.part === 'Tudo' || partOf(s) === st.part);
+  script.innerHTML = '';
+  words = 0; planned = 0;
+  for (const s of list) {
+    const d = document.createElement('div');
+    d.className = 'slide' + (/ABERTURA|ENCERRA|SUMÁRIO|REFER/.test(s.title) ? ' sec' : '');
+    d.dataset.page = s.page;
+    d.dataset.secs = s.secs;
+    let wi = W0[s.page];
+    d.dataset.w0 = wi;
+    d.innerHTML = `<div class="tag">Slide ${s.page} · ${s.title}<span class="t">~${s.secs}s</span><span class="k"></span></div>` +
+      s.paras.map(p => '<p>' + p.split(/\s+/).filter(Boolean).map(w => `<span class="w" id="w${wi++}">${w}</span>`).join(' ') + '</p>').join('');
+    d.dataset.w1 = wi - 1;
+    script.appendChild(d);
+    words += s.paras.join(' ').split(/\s+/).length;
+    planned += s.secs;
+  }
+  slides = [...script.querySelectorAll('.slide')];
+  vp.scrollTop = 0; pos = 0; elapsed = 0; curEl = null;
+  applyStyle(); drawTakes();
+}
+
+function applyStyle() {
+  root.style.setProperty('--fs', st.fs + 'px');
+  root.style.setProperty('--w', st.w + 'ch');
+  root.style.setProperty('--guide', st.guide + 'vh');
+  document.body.classList.toggle('mirror', st.mirror);
+  $('#modo').innerHTML = (st.grav === 'trechos' ? 'trechos' : 'contínuo') + ' · ' + (st.mode === 'voz' ? '<b>voz</b>'
+    : st.mode === 'roteiro' ? `roteiro <b>${st.ritmo}%</b>` : `<b>${st.wpm}</b> ppm`);
+  document.body.classList.toggle('vozmode', st.mode === 'voz');
+  $('#status').title = st.grav;
+}
+
+// ---------- rolagem ----------
+let playing = false, pos = 0, last = 0, elapsed = 0;
+let curEl = null, slideT = 0;
+
+const guideY = () => window.innerHeight * st.guide / 100;
+const lineH = () => st.fs * 1.45;
+// altura que um slide ocupa até o começo do próximo
+const span = el => {
+  const nx = el.nextElementSibling;
+  return nx ? nx.offsetTop - el.offsetTop : el.offsetHeight;
+};
+const slideSecs = el => +el.dataset.secs * 100 / st.ritmo;
+const startPos = el => el.offsetTop - guideY();
+
+function pxPerSec() {
+  if (st.mode === 'roteiro') {
+    const el = (take && take.el) || curEl || slides[0];
+    return el ? span(el) / slideSecs(el) : 0;
+  }
+  const textH = script.scrollHeight - window.innerHeight;
+  return textH / (words / st.wpm * 60);
+}
+
+function currentSlide() {
+  const y = vp.scrollTop + guideY() + 5;
+  let cur = slides[0];
+  for (const s of slides) if (s.offsetTop <= y) cur = s;
+  return cur;
+}
+
+// ---------- sincronia com os slides do OBS ----------
+let sentPage = 0;
+async function sendSlide(page) {
+  if (!online || page === sentPage) return;
+  sentPage = page;
+  try {
+    await fetch('/estado', { method: 'POST', body: JSON.stringify({ page: +page }) });
+    $('#sync').textContent = `slide no OBS: ${page}`; $('#sync').className = 'ok';
+  } catch (e) {
+    sentPage = 0;
+    $('#sync').textContent = 'slides: servidor fora'; $('#sync').className = 'off';
+  }
+}
+if (!online) { $('#sync').textContent = 'abra pelo iniciar.sh'; $('#sync').className = 'off'; }
+
+function tick(t) {
+  const dt = Math.min((t - last) / 1000, 0.1);
+  last = t;
+  if (!take && !stopping && !counting) {   // gravando/salvando: o slide fica travado
+    const c = currentSlide();
+    if (c !== curEl) { curEl = c; slideT = 0; if (c) sendSlide(c.dataset.page); }
+  }
+  if (playing) {
+    if (st.mode === 'voz') {
+      if (vozAlvo !== null) {
+        // aproxima suavemente e nunca mais rápido que ~1,6 linha/s (sem trancos)
+        const passo = (vozAlvo - pos) * Math.min(1, dt * 2.2);
+        const max = lineH() * 1.6 * dt;
+        pos += Math.max(-max, Math.min(max, passo));
+      }
+    } else pos += pxPerSec() * dt;
+    // num trecho, o texto para no fim do slide (não entra no próximo)
+    if (take && take.el) {
+      const wl = document.getElementById('w' + take.limite);
+      const fim = wl ? vp.scrollTop + wl.getBoundingClientRect().top - guideY() : startPos(take.el) + span(take.el) - lineH() * 2.2;
+      if (st.mode === 'voz' && vozW >= take.limite - 1 && !take.fim) { take.fim = true; showMsg('Fim do texto · aperte <b>Espaço</b> para terminar o pedaço', 0); }
+      if (pos >= fim) { pos = Math.max(fim, startPos(take.el)); if (!take.fim) { take.fim = true; showMsg('Fim do texto · aperte <b>Espaço</b> para terminar o pedaço', 0); } }
+    }
+    elapsed += dt; slideT += dt;
+    vp.scrollTop = pos;
+    if (!take && vp.scrollTop + 1 < Math.floor(pos) - 2) playing = false; // chegou ao fim
+  }
+  updateHud();
+  requestAnimationFrame(tick);
+}
+vp.addEventListener('scroll', () => { if (!playing) pos = vp.scrollTop; });
+
+function updateHud() {
+  $('#cur').textContent = curEl ? curEl.dataset.page : '-';
+  const alvo = curEl ? slideSecs(curEl) : 0;
+  $('#slideT').textContent = fmt(slideT);
+  $('#slideT').classList.toggle('over', slideT > alvo + 1);
+  $('#slideAlvo').textContent = fmt(alvo);
+  const s = $('#status');
+  s.textContent = take ? '● gravando pedaço' : playing ? 'rodando' : 'pausado';
+  s.classList.toggle('on', playing);
+  recHud();
+  for (const c of document.querySelectorAll('#chips span')) c.classList.toggle('cur', curEl && c.dataset.p === curEl.dataset.page);
+}
+
+function goTo(el) {
+  pos = startPos(el);
+  vp.scrollTop = pos;
+}
+function jump(dir) {
+  let i = slides.indexOf(currentSlide()) + dir;
+  i = Math.max(0, Math.min(slides.length - 1, i));
+  goTo(slides[i]);
+}
+
+// ---------- segue a voz (voz.py + Whisper) ----------
+let vozW = -1, vozV = -2, vozAlvo = null, vozVivo = false, vozAtivo = false;
+const limparMarcas = () => document.querySelectorAll('.w.lido, .w.agora, .w.selw').forEach(e => e.classList.remove('lido', 'agora', 'selw'));
+async function ancorar(page, ativo, w = null) {
+  vozW = w !== null ? w - 1 : -1; vozAlvo = null; vozAtivo = ativo;
+  if (!online) return;
+  try {
+    const r = await (await fetch('/ancora', { method: 'POST', body: JSON.stringify({ page: +page, ativo, w }) })).json();
+    vozV = r.v;
+  } catch (e) {}
+}
+function marcar(de, ate) {
+  for (let i = Math.max(0, de); i <= ate; i++) { const s = document.getElementById('w' + i); if (s) s.classList.add('lido'); }
+}
+async function pollVoz() {
+  if (online) {
+    try {
+      const r = await (await fetch('/voz', { cache: 'no-store' })).json();
+      vozVivo = r.vivo;
+      if (vozAtivo && r.v === vozV && r.w !== vozW && r.w >= 0) {
+        const ant = vozW;
+        document.querySelector('.w.agora')?.classList.remove('agora');
+        if (r.w > ant) marcar(ant + 1, r.w);
+        vozW = take ? Math.min(r.w, take.limite) : r.w;
+        const s = document.getElementById('w' + vozW);
+        if (s) {
+          s.classList.add('agora');
+          // rolagem contínua: dentro da linha, sobe na proporção do quanto você já leu dela.
+          // começo da linha = linha na faixa; fim da linha = próxima linha chegando na faixa.
+          const r = s.getBoundingClientRect(), pr = s.parentElement.getBoundingClientRect();
+          const frac = Math.max(0, Math.min(1, (r.right - pr.left) / pr.width));
+          vozAlvo = vp.scrollTop + r.top - guideY() - lineH() * 0.15 + frac * lineH();
+        }
+      }
+    } catch (e) { vozVivo = false; }
+  }
+  const el = $('#vozst');
+  if (st.mode === 'voz') {
+    el.textContent = vozVivo ? (vozAtivo ? 'voz: ouvindo' : 'voz: pronta') : 'voz: desligada';
+    el.className = vozVivo ? 'ok' : 'off';
+  } else el.textContent = '';
+  setTimeout(pollVoz, 120);
+}
+
+// ---------- mensagens ----------
+let msgTimer = 0;
+function showMsg(html, ms = 4000) {
+  const m = $('#msg');
+  m.innerHTML = html; m.style.display = 'block';
+  clearTimeout(msgTimer);
+  if (ms) msgTimer = setTimeout(() => (m.style.display = 'none'), ms);
+}
+const hideMsg = () => { $('#msg').style.display = 'none'; };
+
+// ---------- controle do OBS (obs-websocket v5) ----------
+const obs = { ws: null, ok: false, active: false, paused: false, pend: {}, id: 0 };
+const b64sha = async s => btoa(String.fromCharCode(...new Uint8Array(
+  await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))));
+
+async function obsConnect() {
+  if (!online) return;
+  let cfg = {};
+  try { cfg = await (await fetch('/obs')).json(); } catch (e) {}
+  if (!cfg.port) { setTimeout(obsConnect, 3000); return; }
+  const ws = new WebSocket(`ws://127.0.0.1:${cfg.port}`);
+  obs.ws = ws;
+  ws.onmessage = async ev => {
+    const m = JSON.parse(ev.data);
+    if (m.op === 0) {                       // Hello
+      const d = { rpcVersion: 1, eventSubscriptions: 64 };  // 64 = eventos de saída (gravação)
+      const a = m.d.authentication;
+      if (a) d.authentication = await b64sha(await b64sha(cfg.password + a.salt) + a.challenge);
+      ws.send(JSON.stringify({ op: 1, d }));
+    } else if (m.op === 2) {                // Identified
+      obs.ok = true;
+      const r = await obsReq('GetRecordStatus');
+      obs.active = !!r.outputActive; obs.paused = !!r.outputPaused;
+    } else if (m.op === 5 && m.d.eventType === 'RecordStateChanged') {
+      const e = m.d.eventData, s = e.outputState;
+      obs.active = e.outputActive;
+      if (s === 'OBS_WEBSOCKET_OUTPUT_PAUSED') obs.paused = true;
+      if (s === 'OBS_WEBSOCKET_OUTPUT_RESUMED' || s === 'OBS_WEBSOCKET_OUTPUT_STARTED') obs.paused = false;
+      if (s === 'OBS_WEBSOCKET_OUTPUT_STOPPED') { obs.active = false; obs.paused = false; onStopped(e.outputPath); }
+    } else if (m.op === 7) {
+      const cb = obs.pend[m.d.requestId];
+      if (cb) { delete obs.pend[m.d.requestId]; cb(Object.assign({ _ok: !!m.d.requestStatus?.result, _err: m.d.requestStatus?.comment }, m.d.responseData)); }
+    }
+  };
+  ws.onclose = () => { obs.ok = false; setTimeout(obsConnect, 2000); };
+}
+function obsReq(type) {
+  if (!obs.ok) return Promise.resolve({});
+  const requestId = String(++obs.id);
+  return new Promise(res => {
+    obs.pend[requestId] = res;
+    obs.ws.send(JSON.stringify({ op: 6, d: { requestType: type, requestId } }));
+    setTimeout(() => { if (obs.pend[requestId]) { delete obs.pend[requestId]; res({}); } }, 3000);
+  });
+}
+function recHud() {
+  const el = $('#rec');
+  if (!online) { el.textContent = ''; return; }
+  if (!obs.ok) { el.textContent = 'OBS: desconectado'; el.className = 'off'; }
+  else if (!obs.active) { el.textContent = 'OBS: parado'; el.className = ''; }
+  else if (obs.paused) { el.textContent = 'REC pausado'; el.className = 'warn'; }
+  else { el.textContent = '● REC'; el.className = 'rec'; }
+}
+
+// ---------- pedaços (cada slide pode ser gravado em vários pedaços) ----------
+// Espaço grava o próximo trecho que falta; Espaço de novo termina (entre pedaços nada é
+// gravado = pausa). A linha do tempo (L) mostra pedaços e faltas: clique para ouvir,
+// regravar ou apagar um pedaço, ou para gravar um trecho que falta.
+let take = null;          // { el, page, w0, limite, substituir, discard, fim }
+const FOLGA_FIM_MS = 700;  // gravação extra depois do Espaço (fim da fala)
+let stopping = null;      // pedaço aguardando o OBS fechar o arquivo
+let TAKES = { takes: {}, pecas: {} };
+
+async function loadTakes() {
+  if (!online) return;
+  try { TAKES = await (await fetch('/takes')).json(); } catch (e) { TAKES = { takes: {}, pecas: {} }; }
+  drawTakes();
+}
+const pecasDe = p => TAKES.pecas[p] || [];          // já vem em ordem de w0
+const inteirosDe = p => TAKES.takes[p] || [];
+const slideDe = p => slides.find(el => el.dataset.page == p);
+
+// segmentos do slide, em ordem: pedaços gravados e trechos que faltam
+function segmentos(el) {
+  const p = el.dataset.page, a = +el.dataset.w0, b = +el.dataset.w1, out = [];
+  const pc = pecasDe(p);
+  if (!pc.length && inteirosDe(p).length) {
+    const t = inteirosDe(p)[inteirosDe(p).length - 1];
+    return [{ tipo: 'take', page: p, name: t.name, w0: a, w1: b, dur: t.dur }];
+  }
+  let cur = a;
+  for (const d of pc) {
+    if (d.w0 > cur) out.push({ tipo: 'falta', page: p, w0: cur, w1: d.w0 - 1 });
+    out.push({ tipo: 'peca', page: p, name: d.name, w0: d.w0, w1: d.w1, dur: d.dur });
+    cur = Math.max(cur, d.w1 + 1);
+  }
+  if (cur <= b - 1) out.push({ tipo: 'falta', page: p, w0: cur, w1: b });   // tolera 1 palavra final perdida
+  return out;
+}
+// próxima palavra a gravar no slide = começo da primeira falta
+function proxW(el) {
+  const f = segmentos(el).find(s => s.tipo === 'falta');
+  return f ? f.w0 : +el.dataset.w1 + 1;
+}
+// até onde um pedaço que começa em w0 pode ir sem invadir o pedaço seguinte
+function limiteDe(el, w0, ignorar) {
+  const prox = pecasDe(el.dataset.page).find(d => d.w0 > w0 && d.name !== ignorar);
+  return prox ? prox.w0 - 1 : +el.dataset.w1;
+}
+function estadoSlide(el) {
+  const s = segmentos(el);
+  if (!s.length || s.every(x => x.tipo === 'falta')) return '';
+  return s.some(x => x.tipo === 'falta') ? 'parcial' : 'ok';
+}
+function drawTakes() {
+  for (const el of slides) {
+    const pc = pecasDe(el.dataset.page), it = inteirosDe(el.dataset.page).length, k = el.querySelector('.k');
+    if (pc.length) {
+      const faltas = segmentos(el).filter(s => s.tipo === 'falta').length;
+      k.textContent = `${pc.length} pedaço${pc.length > 1 ? 's' : ''}` + (faltas ? ` · falta${faltas > 1 ? 'm' : ''} ${faltas} trecho${faltas > 1 ? 's' : ''}` : ' · completo');
+    } else k.textContent = it ? `slide inteiro (${it} take${it > 1 ? 's' : ''})` : '';
+  }
+  $('#chips').innerHTML = slides.map(el => {
+    const p = el.dataset.page, e = estadoSlide(el);
+    return `<span data-p="${p}" class="${e}">${p}</span>`;
+  }).join('');
+  drawTimeline();
+}
+
+// ---------- linha do tempo ----------
+let sel = null;   // segmento selecionado
+const segKey = s => s ? `${s.tipo}:${s.page}:${s.w0}` : '';
+function todosSeg() { return slides.flatMap(el => segmentos(el).length ? segmentos(el) : [{ tipo: 'falta', page: el.dataset.page, w0: +el.dataset.w0, w1: +el.dataset.w1 }]); }
+const resumo = s => {
+  const ws = []; for (let i = s.w0; i <= Math.min(s.w1, s.w0 + 3); i++) ws.push(palavra(i));
+  return ws.join(' ') + (s.w1 > s.w0 + 3 ? '…' : '');
+};
+function drawTimeline() {
+  const tl = $('#tlTrack');
+  if (!tl) return;
+  const segs = todosSeg();
+  if (sel && !segs.some(s => segKey(s) === segKey(sel))) sel = null;
+  let html = '', pg = null;
+  for (const s of segs) {
+    if (s.page !== pg) { pg = s.page; html += `<div class="tlSlide">${pg}</div>`; }
+    const dur = s.tipo === 'falta' ? (s.w1 - s.w0 + 1) / 2.8 : (s.dur || 1);
+    const w = Math.min(260, Math.max(104, Math.round(dur * 14)));
+    const n = s.tipo === 'peca' ? pecasDe(s.page).indexOf(pecasDe(s.page).find(d => d.name === s.name)) + 1 : 0;
+    const titulo = s.tipo === 'falta' ? '+ falta gravar' : s.tipo === 'take' ? 'slide inteiro' : `pedaço ${n}`;
+    html += `<div class="seg ${s.tipo} ${segKey(s) === segKey(sel) ? 'sel' : ''}" data-k="${segKey(s)}" style="width:${w}px"
+      title="${resumo(s)}"><b>${titulo}</b>${s.tipo !== 'falta' ? ` <i>${fmt(dur)}</i>` : ''}<br><span>${resumo(s)}</span></div>`;
+  }
+  tl.innerHTML = html;
+  drawAcoes();
+}
+function drawAcoes() {
+  const a = $('#tlAcoes');
+  const b = (k, t, f) => `<button data-f="${f}"><kbd>${k}</kbd> ${t}</button>`;
+  const fixos = `<span class="dir">${b('V', '▶ ver tudo', 'verTudo')}<button class="exp" data-f="exportar" ${exportando ? 'disabled' : ''}><kbd>E</kbd> ${exportando ? 'exportando...' : 'exportar vídeo editado'}</button></span>`;
+  if (!sel) { a.innerHTML = '<span class="dim">clique num bloco ou numa palavra · <kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> navega</span>' + fixos; return; }
+  a.innerHTML = `<span>Slide ${sel.page} · “${resumo(sel)}”</span> ` + (
+    sel.tipo === 'falta' ? b('Enter', '● gravar este trecho', 'gravarSel')
+    : sel.tipo === 'peca' ? b('Enter', '▶ ouvir', 'ouvirSel') + b('R', 'regravar', 'regravarSel') + b('Del', 'apagar', 'apagarSel')
+    : b('Enter', '▶ ouvir', 'ouvirSel') + b('Del', 'apagar', 'apagarSel')) + fixos;
+}
+function selecionar(s) {
+  sel = s;
+  drawTimeline();
+  if (s) {
+    limparMarcas();
+    const el = slideDe(s.page);
+    curEl = el; sendSlide(s.page);
+    goToWord(s.w0);
+    // destaca no texto as palavras do segmento
+    for (let i = s.w0; i <= s.w1; i++) document.getElementById('w' + i)?.classList.add('selw');
+    $('#tlTrack').querySelector('.sel')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+}
+function moverSel(d) {
+  const segs = todosSeg();
+  let i = segs.findIndex(s => segKey(s) === segKey(sel));
+  i = i < 0 ? 0 : Math.max(0, Math.min(segs.length - 1, i + d));
+  selecionar(segs[i]);
+}
+document.addEventListener('click', e => {
+  const seg = e.target.closest('.seg');
+  if (seg) { selecionar(todosSeg().find(s => segKey(s) === seg.dataset.k)); return; }
+  const bt = e.target.closest('#tlAcoes button');
+  if (bt) ({ gravarSel, ouvirSel, regravarSel, apagarSel, verTudo, exportar })[bt.dataset.f]();
+});
+function gravarSel() { if (sel?.tipo === 'falta') startTake({ w0: sel.w0, el: slideDe(sel.page) }); }
+function regravarSel() {
+  if (sel?.tipo !== 'peca') return;
+  startTake({ w0: sel.w0, el: slideDe(sel.page), substituir: sel.name });
+}
+function ouvirSel() { if (sel && sel.name) openPlayer([sel.name], sel.page); }
+async function apagarSel() {
+  if (!sel || !sel.name) return;
+  const s = sel;
+  await fetch('/descartar', { method: 'POST', body: JSON.stringify({ name: s.name }) });
+  await loadTakes();
+  selecionar(todosSeg().find(x => x.tipo === 'falta' && x.page === s.page && x.w0 <= s.w0 && x.w1 >= s.w0) || null);
+  showMsg(`Pedaço apagado (está em descartados) · <kbd>Enter</kbd> grava esse trecho de novo`);
+}
+
+// rola para deixar a palavra w na faixa de leitura
+function goToWord(w) {
+  const s = document.getElementById('w' + w);
+  if (!s) return;
+  pos = vp.scrollTop + s.getBoundingClientRect().top - guideY() - lineH() * 0.15;
+  vp.scrollTop = pos;
+}
+// última palavra que já passou da faixa (para os modos sem voz)
+function wordAtGuide(el) {
+  let w = +el.dataset.w0 - 1;
+  for (const s of el.querySelectorAll('.w')) {
+    if (s.getBoundingClientRect().top <= guideY() + lineH() * 0.5) w = +s.id.slice(1); else break;
+  }
+  return w;
+}
+
+function countdown(then) {
+  if (counting) return;
+  counting = true;
+  const el = $('#count');
+  let n = 3;
+  el.style.display = 'grid'; el.textContent = n;
+  const iv = setInterval(() => {
+    n--;
+    if (n === 0) { clearInterval(iv); el.style.display = 'none'; counting = false; then(); }
+    else el.textContent = n;
+  }, 700);
+}
+let counting = false;
+
+// opts: { el, w0, substituir }; sem opts grava a próxima falta do slide atual
+function startTake(opts = {}) {
+  if (!obs.ok) { showMsg('OBS desconectado: abra pelo <b>iniciar.sh</b>'); return; }
+  if (obs.active || stopping) { showMsg('O OBS ainda está gravando/salvando, espere um instante'); return; }
+  const el = opts.el || currentSlide();
+  const w0 = opts.w0 ?? proxW(el);
+  if (w0 > +el.dataset.w1) {
+    showMsg(`Slide ${el.dataset.page} já está completo · <kbd>→</kbd> próximo · clique na linha do tempo para regravar um pedaço`, 6000);
+    return;
+  }
+  const limite = limiteDe(el, w0, opts.substituir);
+  curEl = el; slideT = 0;
+  sentPage = 0; sendSlide(el.dataset.page);
+  hideMsg();
+  limparMarcas(); marcar(+el.dataset.w0, w0 - 1);
+  for (let i = limite + 1; i <= +el.dataset.w1; i++) document.getElementById('w' + i)?.classList.add('lido');
+  goToWord(w0);
+  countdown(async () => {
+    take = { el, page: el.dataset.page, w0, limite, substituir: opts.substituir || null, discard: false, fim: false };
+    document.body.classList.add('taking');
+    el.classList.add('ativo');
+    const r = await obsReq('StartRecord');
+    if (!r._ok) {
+      take = null; document.body.classList.remove('taking'); el.classList.remove('ativo');
+      showMsg('O OBS não começou a gravar' + (r._err ? `: ${r._err}` : '') + ' · tente <b>Espaço</b> de novo', 6000);
+      return;
+    }
+    slideT = 0; playing = true;
+    sentPage = 0; sendSlide(el.dataset.page);
+    if (st.mode === 'voz') ancorar(el.dataset.page, true, w0);
+    if (opts.substituir) showMsg(`Regravando pedaço · vai até “${palavra(limite)}”`, 3000);
+  });
+}
+function endTake(discard) {
+  if (!take) return;
+  playing = false;
+  const t = take;
+  t.discard = discard;
+  // até onde você leu: pela voz, ou pela faixa nos outros modos (nunca além do limite)
+  t.w1 = Math.min(t.limite, st.mode === 'voz' ? vozW : wordAtGuide(t.el));
+  // a voz chega ~0,5 s atrasada: se faltavam até 3 palavras para o fim, você leu até o fim
+  if (st.mode === 'voz' && !discard && t.w1 >= t.w0 && t.limite - t.w1 <= 3) t.w1 = t.limite;
+  if (t.w1 < t.w0 - 1) t.w1 = t.w0 - 1;
+  stopping = t;
+  t.el.classList.remove('ativo');
+  document.body.classList.remove('taking');
+  vozAtivo = false;
+  if (st.mode === 'voz') fetch('/ancora', { method: 'POST', body: JSON.stringify({ page: +t.page, ativo: false }) });
+  take = null;
+  showMsg(discard ? 'Descartando…' : 'Finalizando…', 0);
+  setTimeout(() => { if (!discard) showMsg('Salvando pedaço…', 0); obsReq('StopRecord'); }, discard ? 0 : FOLGA_FIM_MS);
+}
+async function onStopped(path) {
+  const t = stopping; stopping = null;
+  if (t) curEl = t.el;
+  if (!t || !path) return;
+  if (t.discard) {
+    await fetch('/descartar', { method: 'POST', body: JSON.stringify({ path }) });
+    goToWord(t.w0);
+    showMsg(`Pedaço descartado · <kbd>Espaço</kbd> grava de novo a partir de “${palavra(t.w0)}”`);
+    return;
+  }
+  const corpo = { path, page: +t.page, w0: t.w0, w1: t.w1 };
+  if (t.substituir) corpo.substituir = t.substituir;
+  const r = await (await fetch('/take', { method: 'POST', body: JSON.stringify(corpo) })).json();
+  await loadTakes();
+  if (!r.ok) { showMsg('Erro ao salvar: ' + r.erro, 8000); return; }
+  const prox = proxW(t.el), completo = prox > +t.el.dataset.w1;
+  const vazio = t.w1 < t.w0;
+  showMsg(`Slide <b>${t.page}</b> · pedaço ${t.substituir ? 'regravado' : 'salvo'} (${fmt(slideT)})` +
+    (vazio ? `<br><span style="color:#fc6">não reconheci fala neste pedaço: apague na linha do tempo</span>` :
+      `<br>“${palavra(t.w0)} … ${palavra(t.w1)}”`) + '<br>' +
+    (completo ? `<span style="color:#6f8">slide completo</span> · <kbd>→</kbd> próximo slide · `
+              : `<kbd>Espaço</kbd> grava de “${palavra(prox)}” · `) +
+    `<kbd>Backspace</kbd> refaz este pedaço · <kbd>P</kbd> ouvir o slide`, 0);
+  ultimoSalvo = r.name;
+  limparMarcas(); marcar(+t.el.dataset.w0, prox - 1);
+  sel = null; drawTimeline();
+  if (!completo) goToWord(prox);
+}
+let ultimoSalvo = null;
+const palavra = w => (document.getElementById('w' + w)?.textContent || '').replace(/[.,;:!?]+$/, '');
+
+// Backspace: refaz o pedaço que acabou de ser gravado (ou o último do slide)
+async function refazerUltimo() {
+  const el = currentSlide(), pc = pecasDe(el.dataset.page);
+  if (!pc.length) { showMsg(`Slide ${el.dataset.page} não tem pedaços`); return; }
+  const u = pc.find(d => d.name === ultimoSalvo) || pc[pc.length - 1];
+  await fetch('/descartar', { method: 'POST', body: JSON.stringify({ name: u.name }) });
+  await loadTakes();
+  ultimoSalvo = null;
+  limparMarcas(); marcar(+el.dataset.w0, u.w0 - 1);
+  goToWord(u.w0 >= 0 ? u.w0 : +el.dataset.w0);
+  showMsg(`Pedaço descartado · <kbd>Espaço</kbd> regrava a partir de “${palavra(u.w0)}”`);
+}
+// X duas vezes: refaz o slide todo
+let xArmado = 0;
+async function refazerSlide() {
+  const el = currentSlide(), p = el.dataset.page;
+  const todos = [...pecasDe(p).map(d => d.name), ...inteirosDe(p).map(d => d.name)];
+  if (!todos.length) { showMsg(`Slide ${p} ainda não tem gravação`); return; }
+  if (Date.now() - xArmado > 2500) { xArmado = Date.now(); showMsg(`Aperte <kbd>X</kbd> de novo para descartar <b>todas</b> as gravações do slide ${p}`, 2500); return; }
+  xArmado = 0;
+  for (const name of todos) await fetch('/descartar', { method: 'POST', body: JSON.stringify({ name }) });
+  await loadTakes();
+  limparMarcas(); goTo(el);
+  showMsg(`Slide ${p} zerado (${todos.length} arquivo${todos.length > 1 ? 's' : ''} em descartados) · <kbd>Espaço</kbd> grava do começo`);
+}
+
+// ---------- ouvir: toca pedaços em sequência ----------
+let fila = [], filaI = 0;
+// lista = nomes (um slide) ou null (slide atual); fila guarda {name, page}
+function openPlayer(lista, page) {
+  if (!lista) {
+    const el = currentSlide(); page = el.dataset.page;
+    const pc = pecasDe(page);
+    lista = pc.length ? pc.map(d => d.name) : inteirosDe(page).slice(-1).map(d => d.name);
+  }
+  if (!lista.length) { showMsg(`Slide ${page} ainda não tem gravação`); return; }
+  tocarFila(lista.map(name => ({ name, page })), 0);
+}
+// V: tudo em ordem linear (como vai ficar o vídeo final), a partir do bloco selecionado
+function verTudo() {
+  const itens = todosSeg().filter(s => s.name).map(s => ({ name: s.name, page: s.page }));
+  if (!itens.length) { showMsg('Ainda não há nada gravado'); return; }
+  let i = sel?.name ? itens.findIndex(x => x.name === sel.name) : 0;
+  const faltas = todosSeg().filter(s => s.tipo === 'falta').length;
+  if (faltas) showMsg(`Atenção: ${faltas} trecho${faltas > 1 ? 's' : ''} ainda sem gravação (pulados)`, 3500);
+  tocarFila(itens, Math.max(0, i));
+}
+function tocarFila(itens, i) {
+  fila = itens; filaI = i;
+  $('#player').style.display = 'flex';
+  tocar();
+}
+function tocar() {
+  const v = $('#video'), it = fila[filaI];
+  v.src = `/trechos/${encodeURIComponent(it.name)}`;
+  const n = pecasDe(it.page).findIndex(d => d.name === it.name);
+  $('#playerInfo').innerHTML = `<b>${filaI + 1}/${fila.length}</b> · slide ${it.page}${n >= 0 ? ` · pedaço ${n + 1}` : ''}` +
+    ` &nbsp; <kbd>Espaço</kbd> play/pausa · <kbd>←</kbd><kbd>→</kbd> 5 s · <kbd>PgUp</kbd><kbd>PgDn</kbd> pedaço anterior/próximo · <kbd>R</kbd> regravar este · <kbd>Esc</kbd> fechar`;
+  document.querySelectorAll('.seg.tocando').forEach(x => x.classList.remove('tocando'));
+  const k = todosSeg().find(s => s.name === it.name);
+  const bl = k && document.querySelector(`.seg[data-k="${segKey(k)}"]`);
+  if (bl) { bl.classList.add('tocando'); bl.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+  v.currentTime = 0; v.play();
+}
+function pularFila(d) {
+  const j = filaI + d;
+  if (j >= 0 && j < fila.length) { filaI = j; tocar(); }
+}
+$('#video').addEventListener('ended', () => { if (filaI < fila.length - 1) { filaI++; tocar(); } });
+const playerOpen = () => $('#player').style.display === 'flex';
+function closePlayer() {
+  const v = $('#video'); v.pause(); v.removeAttribute('src'); v.load(); $('#player').style.display = 'none';
+  document.querySelectorAll('.seg.tocando').forEach(x => x.classList.remove('tocando'));
+}
+
+// ---------- recomeçar de uma palavra (clique no texto) ----------
+let cursorW = null;
+function setCursor(w) {
+  document.querySelector('.w.cursor')?.classList.remove('cursor');
+  cursorW = w;
+  if (w === null) return;
+  const s = document.getElementById('w' + w);
+  s?.classList.add('cursor');
+  const el = s?.closest('.slide');
+  const p = el && pecasDe(el.dataset.page).find(d => d.w0 <= w && w <= d.w1);
+  showMsg(`Início em “<b>${palavra(w)}</b>” · <kbd>Espaço</kbd> grava daqui` +
+    (p && w > p.w0 ? `<br><span style="color:#fc6">o pedaço que contém essa palavra será cortado aqui (o resto dele é substituído)</span>`
+      : p ? '<br>regrava esse pedaço inteiro' : '') + ` · <kbd>Esc</kbd> cancela`, 0);
+}
+script.addEventListener('click', e => {
+  const s = e.target.closest('.w');
+  if (!s || take || counting || stopping || playerOpen()) return;
+  setCursor(+s.id.slice(1));
+});
+async function gravarDoCursor() {
+  const c = cursorW, el = document.getElementById('w' + c)?.closest('.slide');
+  setCursor(null);
+  if (!el) return;
+  if (obs.active || stopping) { showMsg('O OBS ainda está gravando/salvando, espere um instante'); return; }
+  const p = pecasDe(el.dataset.page).find(d => d.w0 <= c && c <= d.w1);
+  if (p && c === p.w0) return startTake({ el, w0: c, substituir: p.name });
+  if (p) {
+    showMsg(`Cortando o pedaço antes de “${palavra(c)}”…`, 0);
+    const r = await (await fetch('/cortar', { method: 'POST', body: JSON.stringify({ name: p.name, w: c }) })).json();
+    if (!r.ok) { showMsg('Não consegui cortar: ' + (r.erro || '') + '<br>Dica: clique no começo do pedaço para regravá-lo inteiro', 8000); return; }
+    await loadTakes();
+  }
+  startTake({ el, w0: c });
+}
+
+// ---------- exportar: edição final (corta silêncios, emenda, normaliza áudio) ----------
+let exportando = false;
+async function exportar() {
+  if (!online || exportando) return;
+  if (take || stopping || obs.active) { showMsg('Termine a gravação antes de exportar'); return; }
+  const faltas = todosSeg().filter(s => s.tipo === 'falta');
+  if (faltas.length && !confirmaExport) {
+    confirmaExport = true; setTimeout(() => (confirmaExport = false), 4000);
+    showMsg(`<span style="color:#fc6">Ainda faltam ${faltas.length} trecho${faltas.length > 1 ? 's' : ''} (slides ${[...new Set(faltas.map(f => f.page))].join(', ')})</span><br>aperte <kbd>E</kbd> de novo para exportar mesmo assim`, 4000);
+    return;
+  }
+  confirmaExport = false;
+  exportando = true; drawAcoes();
+  showMsg('Exportando: cortando silêncios, emendando e ajustando o volume... (cerca de 30 s)', 0);
+  try {
+    const r = await (await fetch('/exportar', { method: 'POST', body: JSON.stringify({ parte: st.part }) })).json();
+    showMsg(r.ok ? `Vídeo editado pronto (${fmt(r.duracao)})<br><b>${r.arquivo}</b>` : 'Erro ao exportar: ' + r.erro, r.ok ? 15000 : 10000);
+  } catch (e) { showMsg('Erro ao exportar: ' + e, 8000); }
+  exportando = false; drawAcoes();
+}
+let confirmaExport = false;
+
+// ---------- juntar ----------
+async function juntarTudo() {
+  if (!online) return;
+  showMsg('Juntando os trechos…', 0);
+  const pages = slides.map(el => +el.dataset.page);
+  const r = await (await fetch('/juntar', { method: 'POST', body: JSON.stringify({ pages, nome: st.part }) })).json();
+  if (!r.ok) { showMsg('Não deu para juntar: ' + (r.erro || '') + (r.faltando?.length ? `<br>faltam: ${r.faltando.join(', ')}` : ''), 10000); return; }
+  showMsg(`Vídeo final salvo em<br><b>${r.arquivo}</b>` +
+    (r.faltando.length ? `<br><span style="color:#fc6">atenção: sem take nos slides ${r.faltando.join(', ')}</span>` : ''), 12000);
+}
+
+// ---------- gravação contínua (um arquivo só) ----------
+function toggleContinuo() {
+  if (playing) {
+    playing = false;
+    vozAtivo = false;
+    if (obs.active && !obs.paused) obsReq('PauseRecord');
+    return;
+  }
+  countdown(() => {
+    if (obs.ok) obsReq(!obs.active ? 'StartRecord' : obs.paused ? 'ResumeRecord' : 'GetRecordStatus');
+    pos = vp.scrollTop; playing = true;
+    if (st.mode === 'voz') {   // retoma de onde parou: âncora no slide atual, mantendo o que já foi lido
+      const c = currentSlide(), w = vozW;
+      limparMarcas(); if (w >= +c.dataset.w0) marcar(+c.dataset.w0, w);
+      ancorar(c.dataset.page, true, w >= +c.dataset.w0 ? w + 1 : null);
+    }
+  });
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT') return;
+  const k = e.key;
+  if (playerOpen()) {
+    const v = $('#video');
+    if (k === ' ') v.paused ? v.play() : v.pause();
+    else if (k === 'p' || k === 'P' || k === 'v' || k === 'V' || k === 'Escape') closePlayer();
+    else if (k === 'PageDown') pularFila(1);
+    else if (k === 'PageUp') pularFila(-1);
+    else if (k === 'r' || k === 'R') {   // regravar o pedaço que está tocando
+      const it = fila[filaI]; closePlayer();
+      const s = todosSeg().find(x => x.name === it.name);
+      if (s?.tipo === 'peca') { selecionar(s); regravarSel(); }
+    }
+    else if (k === 'ArrowLeft') v.currentTime = Math.max(0, v.currentTime - 5);
+    else if (k === 'ArrowRight') v.currentTime += 5;
+    else return;
+    e.preventDefault(); return;
+  }
+  if (k === ' ') {
+    if (st.grav === 'trechos') take ? endTake(false) : cursorW !== null ? gravarDoCursor() : startTake();
+    else toggleContinuo();
+  }
+  else if (k === 'Escape') { if (take) endTake(true); else { setCursor(null); hideMsg(); document.body.classList.remove('ajuda'); } }
+  else if (take || counting) { e.preventDefault(); return; }   // durante um take só Espaço/Esc
+  else if (k === 'p' || k === 'P') openPlayer();
+  else if (k === 'v' || k === 'V') verTudo();
+  else if (k === 'e' || k === 'E') exportar();
+  else if (e.shiftKey && k === 'ArrowRight') moverSel(1);
+  else if (e.shiftKey && k === 'ArrowLeft') moverSel(-1);
+  else if (k === 'Enter') { if (sel?.tipo === 'falta') gravarSel(); else if (sel) ouvirSel(); }
+  else if ((k === 'r' || k === 'R') && sel) regravarSel();
+  else if (k === 'Delete' && sel) apagarSel();
+  else if (k === 'l' || k === 'L') document.body.classList.toggle('semtl');
+  else if (k === 'Backspace') refazerUltimo();
+  else if (k === 'x' || k === 'X') refazerSlide();
+  else if (k === 'j' || k === 'J') juntarTudo();
+  else if (k === 'q' || k === 'Q') { playing = false; if (obs.active) obsReq('StopRecord'); }
+  else if (k === 'g' || k === 'G') { st.grav = st.grav === 'trechos' ? 'continuo' : 'trechos'; }
+  else if (k === 't' || k === 'T') {
+    st.mode = { voz: 'roteiro', roteiro: 'wpm', wpm: 'voz' }[st.mode] || 'voz';
+    showMsg(st.mode === 'voz' ? 'Rolagem: <b>segue a sua voz</b>'
+      : `<span style="color:#fc6">Atenção: rolagem por <b>${st.mode === 'roteiro' ? 'tempo do roteiro' : 'palavras por minuto'}</b>. O texto sobe sozinho e NÃO segue a voz</span><br><kbd>T</kbd> troca de novo`, 5000);
+  }
+  else if (k === 'ArrowUp') st.mode === 'roteiro' ? (st.ritmo = Math.min(200, st.ritmo + 5)) : (st.wpm = Math.min(260, st.wpm + 5));
+  else if (k === 'ArrowDown') st.mode === 'roteiro' ? (st.ritmo = Math.max(50, st.ritmo - 5)) : (st.wpm = Math.max(60, st.wpm - 5));
+  else if (k === 'ArrowRight') { hideMsg(); jump(1); }
+  else if (k === 'ArrowLeft') { hideMsg(); jump(-1); }
+  else if (k === '+' || k === '=') st.fs = Math.min(110, st.fs + 2);
+  else if (k === '-') st.fs = Math.max(20, st.fs - 2);
+  else if (k === ']') st.w = Math.min(80, st.w + 2);
+  else if (k === '[') st.w = Math.max(14, st.w - 2);
+  else if (k === 'PageDown') st.guide = Math.min(60, st.guide + 2);
+  else if (k === 'PageUp') st.guide = Math.max(4, st.guide - 2);
+  else if (k === 'm' || k === 'M') st.mirror = !st.mirror;
+  else if (k === '?' || k === '/') document.body.classList.toggle('ajuda');
+  else if (k === 'h' || k === 'H') document.body.classList.toggle('clean');
+  else if (k === 'f' || k === 'F') document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen();
+  else return;
+  e.preventDefault();
+  save(); applyStyle();
+}, true);   // captura: roda antes dos atalhos nativos do <video>
+
+// evita fechar a janela sem querer (o Chrome pergunta antes de sair)
+addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = ''; });
+
+// mensagens sempre acima da linha do tempo (a altura dela muda)
+new ResizeObserver(() => root.style.setProperty('--tlh', $('#painel').offsetHeight + 'px')).observe($('#painel'));
+
+// entrou/saiu da tela cheia: troca para o layout daquele modo, mantendo a posição no texto
+addEventListener('resize', () => {
+  if (perfil() === perfilAtual) return;
+  const el = currentSlide();
+  aplicarPerfil(); applyStyle();
+  if (!take && el) goTo(el);
+});
+
+render();
+loadTakes();
+pollVoz();
+obsConnect();
+requestAnimationFrame(t => { last = t; tick(t); });
+</script>
+</body>
+</html>
