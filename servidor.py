@@ -23,12 +23,14 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.parse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
+import pacote  # noqa: E402
 from config import DADOS, DESCARTE, PORTA, RAIZ as PASTA, TRECHOS, VIDEOS  # noqa: E402
 
 OBS_CFG = config.obs_dir() / "plugin_config/obs-websocket/config.json"
@@ -193,6 +195,9 @@ class Handler(SimpleHTTPRequestHandler):
                 pass
 
     def do_GET(self):
+        if self.path.startswith("/pacote/lista"):
+            return self._json({"pacotes": pacote.recebidos(),
+                               "remoto": bool(config.CFG.get("whisper_remoto") and config.CFG.get("whisper_token"))})
         if self.path.startswith("/obs"):
             try:
                 cfg = json.loads(OBS_CFG.read_text())
@@ -238,7 +243,32 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            if self.path.startswith("/pacote/upload"):
+                # pacote escolhido pelo navegador (veio pelo Discord, Drive...): corpo cru
+                nome = Path(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                            .get("nome", ["pacote.zip"])[0]).name
+                if not nome.endswith(".zip"):
+                    raise ValueError("escolha o .zip do pacote")
+                pacote.RECEBIDOS.mkdir(parents=True, exist_ok=True)
+                destino = pacote.RECEBIDOS / nome
+                restante = int(self.headers.get("Content-Length", 0))
+                with open(destino, "wb") as f:
+                    while restante:
+                        bloco = self.rfile.read(min(restante, 1 << 20))
+                        if not bloco:
+                            break
+                        f.write(bloco)
+                        restante -= len(bloco)
+                with trava:
+                    return self._json(pacote.importar(destino))
             d = self._body()
+            if self.path.startswith("/pacote/exportar"):
+                return self._json(pacote.exportar([int(x) for x in d.get("slides", [])] or None))
+            if self.path.startswith("/pacote/enviar"):
+                return self._json(pacote.enviar(pacote.dentro_de_pacotes(d["arquivo"])))
+            if self.path.startswith("/pacote/importar"):
+                with trava:
+                    return self._json(pacote.importar(pacote.dentro_de_pacotes(d["arquivo"])))
             if self.path.startswith("/estado"):
                 with trava:
                     page = int(d.get("page", estado["page"]))

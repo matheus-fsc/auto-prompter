@@ -5,12 +5,14 @@ teleprompter rolar até lá. Só transcreve enquanto um pedaço está sendo grav
 
 Roda com o Python do venv do Whisper (o iniciar.sh cuida disso). Uso manual:
     .venv/bin/python voz.py [--fonte <source do PulseAudio/PipeWire>] [--arquivo teste.wav]
+No Windows o microfone vem do sounddevice; --fonte aceita o número ou o nome do dispositivo.
 Modelo e dispositivo vêm do config.py (modelo "auto": large-v3-turbo na GPU, small na CPU).
 """
 import argparse
 import difflib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -20,7 +22,6 @@ import urllib.request
 from pathlib import Path
 
 import numpy as np
-from faster_whisper import WhisperModel
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config  # noqa: E402
@@ -49,15 +50,10 @@ def glossario():
 GLOSSARIO = glossario()
 
 
-def carregar_modelo():
-    nome, dev, tipo = config.modelo()
-    try:
-        return WhisperModel(nome, device=dev, compute_type=tipo), dev
-    except Exception as e:  # CUDA indisponível: cai para a CPU com um modelo menor
-        if dev != "cuda":
-            raise
-        print(f"GPU indisponível ({e}); usando CPU com o modelo small", flush=True)
-        return WhisperModel("small", device="cpu", compute_type="int8"), "cpu"
+def transcritor():
+    """Whisper local ou na GPU remota (config "whisper_remoto"); ver transcricao.py."""
+    import transcricao
+    return transcricao.criar()
 
 
 def avancar(ptr, R, W, dt_desde_ultimo):
@@ -129,6 +125,33 @@ class Arquivo:
         return np.concatenate([np.zeros(int(SR * JANELA_S) - len(j), dtype=np.float32), j])
 
 
+class MicrofoneSD:
+    """Microfone pelo sounddevice (PortAudio): usado no Windows e onde não há parec.
+    --fonte aceita o número ou parte do nome do dispositivo (veja: python -m sounddevice)."""
+
+    def __init__(self, fonte=None):
+        import sounddevice as sd
+        dev = int(fonte) if fonte and fonte.isdigit() else fonte
+        self.buf = np.zeros(int(SR * JANELA_S), dtype=np.float32)
+        self.trava = threading.Lock()
+        try:
+            self.stream = sd.InputStream(samplerate=SR, channels=1, dtype="float32", blocksize=1600,
+                                         device=dev, callback=self._chegou)
+            self.stream.start()
+        except sd.PortAudioError as e:
+            sys.exit(f"microfone não encontrado ({e}). Confira o microfone padrão do Windows ou passe --fonte"
+                     " com um dispositivo da lista: python -m sounddevice")
+
+    def _chegou(self, dados, _frames, _tempo, _status):
+        x = dados[:, 0].copy()
+        with self.trava:
+            self.buf = np.concatenate([self.buf[len(x):], x])
+
+    def janela(self):
+        with self.trava:
+            return self.buf.copy()
+
+
 class Microfone:
     """Lê o microfone padrão via parec (PulseAudio/PipeWire) num buffer circular."""
 
@@ -164,11 +187,14 @@ def main():
     palavras, inicio_pag = carregar_roteiro()
     W = [norm(w) for w in palavras]
 
-    t0 = time.time()
-    modelo, dev = carregar_modelo()
-    print(f"modelo {config.modelo()[0]} ({dev}) carregado em {time.time() - t0:.1f}s", flush=True)
+    tr = transcritor()
 
-    mic = Arquivo(args.arquivo) if args.arquivo else Microfone(args.fonte)
+    if args.arquivo:
+        mic = Arquivo(args.arquivo)
+    elif sys.platform == "win32" or not shutil.which("parec"):
+        mic = MicrofoneSD(args.fonte)
+    else:
+        mic = Microfone(args.fonte)
     ptr = 0           # índice global da última palavra reconhecida
     ancora_v = -1
     ativo = False
@@ -206,11 +232,12 @@ def main():
         # contexto = só o que você JÁ falou (+ glossário). Pôr o texto seguinte fazia o
         # Whisper "completar" o roteiro durante as pausas e a rolagem disparava.
         contexto = GLOSSARIO + " " + " ".join(palavras[max(0, ptr - 25):ptr + 1])
-        segs, _ = modelo.transcribe(audio, language=config.CFG["idioma"], beam_size=1, best_of=1,
-                                    temperature=0.0, condition_on_previous_text=False,
-                                    initial_prompt=contexto, vad_filter=False,
-                                    without_timestamps=True)
-        texto = " ".join(s.text for s in segs)
+        try:
+            texto = tr.stream(audio, contexto)
+        except OSError as e:          # GPU remota fora do ar: tenta de novo no próximo passo
+            print(f"\nfalha na transcrição: {e}", flush=True)
+            time.sleep(1)
+            continue
         R = [n for n in (norm(w) for w in texto.split()) if n]
         agora = time.time()
         novo = avancar(ptr, R, W, agora - t_avanco)

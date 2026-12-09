@@ -1,0 +1,3 @@
+# Windows: o mesmo do requirements.txt, mais o sounddevice para ler o microfone (no lugar do parec).
+-r requirements.txt
+sounddevice>=0.4.6

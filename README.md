@@ -122,6 +122,48 @@ python3 editar.py --parte "Conclusão"
 
 O resultado é `<pasta de vídeos>/<parte>_editado.mp4`, em 1920x1080 a 30 fps, H.264 e AAC 48 kHz. Os cortes são secos, sem título, música ou transição, para facilitar a montagem num vídeo maior. Os pedaços originais nunca são alterados.
 
+## Windows (beta)
+
+Há uma versão para Windows 10/11 que grava a tela, sem câmera, e pode usar a GPU de outra pessoa pela Tailscale. Baixe o `auto-prompter-windows.zip` na página de releases e siga o [LEIA-WINDOWS.md](LEIA-WINDOWS.md). Resumindo: `instalar.bat`, depois `preparar.bat texto roteiro.md`, depois `iniciar.bat`. O roteiro em PDF Beamer não é aceito no Windows. Use o roteiro em texto.
+
+## Emprestar a GPU (experimental)
+
+Quem não tem GPU NVIDIA pode usar a de outra pessoa pela [Tailscale](https://tailscale.com/). O reconhecimento roda na máquina de quem empresta, e a do outro só envia o áudio, cerca de 350 KB/s durante a gravação.
+
+Na máquina com GPU:
+
+```bash
+python3 iniciar.py --gpu          # sobe o servidor e abre a página de controle
+python3 iniciar.py --parar-gpu    # encerra (também há o botão na página)
+```
+
+A página `http://127.0.0.1:8770/` só abre na própria máquina. Ela mostra a GPU, os clientes conectados e o atraso de cada um, tem os botões pausar e parar, e traz a configuração para copiar. Na máquina de quem vai usar, cole essa configuração no `config.local.json` e rode `./iniciar.sh`:
+
+```json
+{ "whisper_remoto": "http://100.x.y.z:8770", "whisper_token": "..." }
+```
+
+O servidor só aceita pedidos da própria máquina ou da rede da Tailscale (100.64.0.0/10) com o token, que fica em `.run/gpu_token`.
+
+## Gravar em grupo (cada um na sua máquina)
+
+Todos importam o **mesmo roteiro** e cada pessoa grava as suas partes. Depois, no
+teleprompter, aperte `K` (**partes do grupo**):
+
+1. **exportar o que eu gravei**: gera um pacote `.zip` com os seus pedaços em `<pasta de vídeos>/pacotes/`;
+2. **enviar**: se você usa a GPU de outra pessoa, o pacote vai para ela pelo mesmo endereço e token,
+   em partes de 32 MB. Sem GPU remota, mande o `.zip` por qualquer meio;
+3. quem monta o vídeo clica em **importar** (ou escolhe o `.zip` recebido). Os pedaços entram na
+   linha do tempo, `V` mostra tudo em ordem e `E` exporta o vídeo completo.
+
+O pacote só é aceito se o roteiro tiver o mesmo número de palavras. Pedaços que já existiam nos
+mesmos slides vão para `descartados/`. Pelo terminal: `python3 pacote.py exportar | enviar | importar`.
+
+Para emprestar a GPU sem VPN, use `python3 iniciar.py --gpu --publico`. O comando abre um túnel
+https da Cloudflare (precisa do `cloudflared`), que funciona atrás de CGNAT sem abrir porta no
+roteador. Ele mostra o endereço e o token para mandar. O endereço muda cada vez que o túnel sobe.
+Pelo túnel, só a transcrição e o recebimento de pacotes ficam acessíveis, e só com o token.
+
 ## Configuração
 
 Crie um `config.local.json` na raiz do projeto só com o que quiser mudar. Esse arquivo não vai para o git.

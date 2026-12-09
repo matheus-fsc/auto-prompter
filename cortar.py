@@ -31,9 +31,7 @@ def main():
     audio = np.frombuffer(raw, np.int16).astype(np.float32) / 32768
     dur = len(audio) / SR
 
-    modelo, _ = voz.carregar_modelo()
-    segs, _ = modelo.transcribe(audio, language=voz.config.CFG["idioma"], word_timestamps=True, initial_prompt=voz.GLOSSARIO)
-    ouv = [(voz.norm(w.word), w.start, w.end) for s in segs for w in s.words]
+    ouv = [(voz.norm(w), a, b) for w, a, b in voz.transcritor().palavras(audio, voz.GLOSSARIO)]
     ouv = [x for x in ouv if x[0]]
     if not ouv:
         return {"ok": False, "erro": "não reconheci fala no pedaço"}

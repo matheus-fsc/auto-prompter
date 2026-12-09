@@ -19,21 +19,19 @@ FANTASMAS = {"musica", "legend", "amarao", "inscre", "tchau"}
 
 
 def main():
-    modelo, _ = voz.carregar_modelo()
+    tr = voz.transcritor()
     out = {}
     for arq in sys.argv[1:]:
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", arq, "-f", "s16le", "-ac", "1", "-ar", str(SR), "-"],
                              capture_output=True, check=True).stdout
         audio = np.frombuffer(raw, np.int16).astype(np.float32) / 32768
-        segs, _ = modelo.transcribe(audio, language=voz.config.CFG["idioma"], word_timestamps=True, vad_filter=True,
-                                    initial_prompt=voz.GLOSSARIO)
-        ws = [w for s in segs for w in s.words if w.word.strip(" .,…")]
+        ws = [x for x in tr.palavras(audio, voz.GLOSSARIO, vad=True) if x[0].strip(" .,…")]
         # "palavras fantasma" que o Whisper inventa em ruído/silêncio no fim
-        while ws and voz.norm(ws[-1].word) in FANTASMAS:
+        while ws and voz.norm(ws[-1][0]) in FANTASMAS:
             ws.pop()
         dur = len(audio) / SR
-        out[Path(arq).name] = {"ini": ws[0].start if ws else 0.0, "fim": ws[-1].end if ws else dur,
-                               "dur": round(dur, 2), "texto": "".join(w.word for w in ws).strip()}
+        out[Path(arq).name] = {"ini": ws[0][1] if ws else 0.0, "fim": ws[-1][2] if ws else dur,
+                               "dur": round(dur, 2), "texto": "".join(w for w, _, _ in ws).strip()}
     print(json.dumps(out, ensure_ascii=False))
 
 

@@ -100,6 +100,17 @@
     flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
   #player video { max-width: 90vw; max-height: 70vh; background: #000; }
   #player div { color: #aaa; font-size: 15px; }
+  #pac { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.72); display: none; align-items: center; justify-content: center; }
+  #pac.on { display: flex; }
+  #pac .cx { background: #181818; border: 1px solid #444; border-radius: 10px; padding: 16px 20px; width: min(760px, 92vw); max-height: 86vh; overflow: auto; font-size: 15px; color: #ddd; }
+  #pac h3 { margin: 0 0 6px; font-size: 18px; color: #fff; }
+  #pac .dim { color: #999; font-size: 13px; }
+  #pac button, #pac label.bt { background: #222; color: #eee; border: 1px solid #555; border-radius: 6px; padding: 4px 12px; font: inherit; cursor: pointer; }
+  #pac button.ok { border-color: #3a6; color: #bfb; }
+  #pac button:disabled { opacity: .5; cursor: wait; }
+  #pac table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 13px; }
+  #pac td { border-top: 1px solid #333; padding: 5px 4px; vertical-align: middle; }
+  #pac .st { margin: 8px 0; min-height: 1.2em; color: #fc6; }
 </style>
 </head>
 <body>
@@ -109,6 +120,16 @@
 <div id="cam">● câmera</div>
 <div id="count"></div>
 <div id="msg"></div>
+<div id="pac"><div class="cx">
+  <h3>Partes do grupo</h3>
+  <div class="dim">Cada pessoa grava as suas partes do mesmo roteiro. Exporte o que você gravou e envie;
+  quem monta o vídeo importa, e o <kbd>V</kbd> e o <kbd>E</kbd> passam a incluir as partes dos outros.</div>
+  <p><button class="ok" data-p="exportar">1. exportar o que eu gravei</button>
+     <label class="bt">importar um .zip recebido por outro meio<input type="file" accept=".zip" id="pacArq" hidden></label>
+     <button data-p="fechar" style="float:right">fechar (Esc)</button></p>
+  <div class="st" id="pacSt"></div>
+  <table id="pacLista"></table>
+</div></div>
 <div id="player"><video id="video" controls></video><div id="playerInfo"></div></div>
 <div id="help">
   <h3>Atalhos</h3>
@@ -524,7 +545,7 @@ function drawTimeline() {
 function drawAcoes() {
   const a = $('#tlAcoes');
   const b = (k, t, f) => `<button data-f="${f}"><kbd>${k}</kbd> ${t}</button>`;
-  const fixos = `<span class="dir">${b('V', '▶ ver tudo', 'verTudo')}<button class="exp" data-f="exportar" ${exportando ? 'disabled' : ''}><kbd>E</kbd> ${exportando ? 'exportando...' : 'exportar vídeo editado'}</button></span>`;
+  const fixos = `<span class="dir">${b('K', 'partes do grupo', 'abrirPacotes')}${b('V', '▶ ver tudo', 'verTudo')}<button class="exp" data-f="exportar" ${exportando ? 'disabled' : ''}><kbd>E</kbd> ${exportando ? 'exportando...' : 'exportar vídeo editado'}</button></span>`;
   if (!sel) { a.innerHTML = '<span class="dim">clique num bloco ou numa palavra · <kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> navega</span>' + fixos; return; }
   a.innerHTML = `<span>Slide ${sel.page} · “${resumo(sel)}”</span> ` + (
     sel.tipo === 'falta' ? b('Enter', '● gravar este trecho', 'gravarSel')
@@ -554,7 +575,7 @@ document.addEventListener('click', e => {
   const seg = e.target.closest('.seg');
   if (seg) { selecionar(todosSeg().find(s => segKey(s) === seg.dataset.k)); return; }
   const bt = e.target.closest('#tlAcoes button');
-  if (bt) ({ gravarSel, ouvirSel, regravarSel, apagarSel, verTudo, exportar })[bt.dataset.f]();
+  if (bt) ({ gravarSel, ouvirSel, regravarSel, apagarSel, verTudo, exportar, abrirPacotes })[bt.dataset.f]();
 });
 function gravarSel() { if (sel?.tipo === 'falta') startTake({ w0: sel.w0, el: slideDe(sel.page) }); }
 function regravarSel() {
@@ -816,6 +837,71 @@ async function exportar() {
 }
 let confirmaExport = false;
 
+// ---------- partes do grupo: exportar, enviar e importar pacotes de pedaços (pacote.py) ----------
+let pacRemoto = false;
+const pacOn = () => $('#pac').classList.contains('on');
+const pacSt = (h) => ($('#pacSt').innerHTML = h);
+async function abrirPacotes() {
+  if (take || stopping) return;
+  $('#pac').classList.add('on');
+  await listarPacotes();
+}
+function fecharPacotes() { $('#pac').classList.remove('on'); }
+async function listarPacotes() {
+  const r = await (await fetch('/pacote/lista', { cache: 'no-store' })).json();
+  pacRemoto = r.remoto;
+  const linhas = r.pacotes.map(p => `<tr><td><b>${p.origem === 'meu' ? 'meu' : 'recebido'}</b><br><span class="dim">${p.criado}</span></td>
+    <td>${p.partes.join('<br>') || 'slides ' + p.slides.join(', ')}<br><span class="dim">${p.maquina} · ${p.mb} MB</span></td>
+    <td style="text-align:right;white-space:nowrap">${p.origem === 'meu' && pacRemoto ? `<button data-p="enviar" data-a="${encodeURIComponent(p.arquivo)}">2. enviar</button> ` : ''}
+    ${p.origem === 'recebido' ? `<button class="ok" data-p="importar" data-a="${encodeURIComponent(p.arquivo)}">importar</button>` : ''}</td></tr>`);
+  $('#pacLista').innerHTML = linhas.join('') || '<tr><td class="dim">nenhum pacote ainda</td></tr>';
+}
+async function pacAcao(acao, arq, botao) {
+  if (botao) botao.disabled = true;
+  try {
+    if (acao === 'exportar') {
+      pacSt('Exportando os pedaços gravados...');
+      const r = await (await fetch('/pacote/exportar', { method: 'POST', body: '{}' })).json();
+      pacSt(r.ok ? `Pacote pronto: ${r.pedacos} pedaços, ${r.mb} MB (${r.partes.join(', ')})<br><span class="dim">${r.arquivo}</span>`
+                 + (pacRemoto ? '' : '<br>Mande esse arquivo para quem vai montar o vídeo.') : 'Erro: ' + r.erro);
+    } else if (acao === 'enviar') {
+      pacSt('Enviando para quem empresta a GPU... (pode levar alguns minutos)');
+      const r = await (await fetch('/pacote/enviar', { method: 'POST', body: JSON.stringify({ arquivo: arq }) })).json();
+      pacSt(r.ok ? `Enviado: ${r.mb} MB em ${r.partes} parte(s). Avise a outra pessoa para importar.` : 'Erro ao enviar: ' + r.erro);
+    } else if (acao === 'importar') {
+      pacSt('Importando...');
+      const r = await (await fetch('/pacote/importar', { method: 'POST', body: JSON.stringify({ arquivo: arq }) })).json();
+      pacImportado(r);
+    }
+  } catch (e) { pacSt('Erro: ' + e); }
+  if (botao) botao.disabled = false;
+  await listarPacotes();
+}
+async function pacImportado(r) {
+  pacSt(r.ok ? `Importado: ${r.pedacos} pedaços de ${r.de} (${r.partes.join(', ')})` +
+               (r.substituidos ? `; ${r.substituidos} pedaço(s) seus nos mesmos slides foram para descartados/` : '')
+             : 'Erro: ' + r.erro);
+  if (r.ok) await loadTakes();
+}
+$('#pac').addEventListener('click', e => {
+  if (e.target.id === 'pac') return fecharPacotes();
+  const b = e.target.closest('button[data-p]');
+  if (!b) return;
+  if (b.dataset.p === 'fechar') return fecharPacotes();
+  pacAcao(b.dataset.p, b.dataset.a ? decodeURIComponent(b.dataset.a) : null, b);
+});
+$('#pacArq').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  pacSt(`Importando ${f.name} (${(f.size / 2 ** 20).toFixed(1)} MB)...`);
+  try {
+    const r = await (await fetch('/pacote/upload?nome=' + encodeURIComponent(f.name), { method: 'POST', body: f })).json();
+    pacImportado(r);
+  } catch (err) { pacSt('Erro: ' + err); }
+  e.target.value = '';
+  await listarPacotes();
+});
+
 // ---------- juntar ----------
 async function juntarTudo() {
   if (!online) return;
@@ -865,6 +951,7 @@ document.addEventListener('keydown', e => {
     else return;
     e.preventDefault(); return;
   }
+  if (pacOn()) { if (k === 'Escape' || k === 'k' || k === 'K') { fecharPacotes(); e.preventDefault(); } return; }
   if (k === ' ') {
     if (st.grav === 'trechos') take ? endTake(false) : cursorW !== null ? gravarDoCursor() : startTake();
     else toggleContinuo();
@@ -874,6 +961,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'p' || k === 'P') openPlayer();
   else if (k === 'v' || k === 'V') verTudo();
   else if (k === 'e' || k === 'E') exportar();
+  else if (k === 'k' || k === 'K') abrirPacotes();
   else if (e.shiftKey && k === 'ArrowRight') moverSel(1);
   else if (e.shiftKey && k === 'ArrowLeft') moverSel(-1);
   else if (k === 'Enter') { if (sel?.tipo === 'falta') gravarSel(); else if (sel) ouvirSel(); }

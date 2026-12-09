@@ -9,3 +9,4 @@ config.local.json
 __pycache__/
 *.pyc
 .chrome-prompter/
+pacote.json

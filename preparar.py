@@ -185,9 +185,10 @@ def main():
     p2.add_argument("--slides", type=Path, help="PDF com as imagens dos slides (opcional)")
     args = ap.parse_args()
 
-    for prog in ("pdftotext", "pdftoppm", "pdfinfo"):
-        if not shutil.which(prog):
-            sys.exit(f"{prog} não encontrado: instale o poppler (rode o install.sh)")
+    if args.formato == "pdf" or args.slides:   # roteiro em texto puro não precisa do poppler
+        for prog in ("pdftotext", "pdftoppm", "pdfinfo"):
+            if not shutil.which(prog):
+                sys.exit(f"{prog} não encontrado: instale o poppler (rode o install.sh)")
     slides_dir = DADOS / "slides"
     if slides_dir.exists():
         shutil.rmtree(slides_dir)

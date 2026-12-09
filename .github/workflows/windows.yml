@@ -1,0 +1,68 @@
+name: windows
+
+on:
+  push:
+    branches: [windows]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  AP_VERSAO: "1.1.2"
+  TAG: v1.1.2-windows-beta
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Sintaxe
+        run: python -m py_compile config.py iniciar.py servidor.py voz.py transcricao.py configurar_obs.py preparar.py build.py editar.py cortar.py limites.py servidor_gpu.py
+      - name: Montar pacote (Python embutido, libs, ffmpeg, modelo, OBS, Tailscale, roteiro)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./windows/montar.ps1
+      - name: Compilar instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Q windows\instalador.iss
+          if ($LASTEXITCODE) { exit 1 }
+          "{0:N0} MB" -f ((Get-Item dist\AutoPrompter-Setup.exe).Length / 1MB)
+      - name: Zip portátil e zip do código
+        shell: pwsh
+        run: |
+          Rename-Item dist\app AutoPrompter
+          New-Item -ItemType Directory dist\AutoPrompter\instaladores | Out-Null
+          Copy-Item dist\extras\obs-setup.exe dist\AutoPrompter\instaladores\
+          7z a -tzip -mx=5 dist\AutoPrompter-portatil.zip .\dist\AutoPrompter | Out-Null
+          Remove-Item -Recurse dist\AutoPrompter\instaladores
+          Rename-Item dist\AutoPrompter app
+          git archive --format=zip --prefix=auto-prompter/ -o dist\auto-prompter-windows.zip HEAD
+          Get-ChildItem dist -File | ForEach-Object { "{0}  {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
+      - name: Teste de fumaça (instala, roda, exporta, desinstala)
+        shell: pwsh
+        run: ./windows/testar.ps1
+      - name: Log da instalação
+        if: always()
+        shell: pwsh
+        run: Get-Content dist\instalacao.log -Tail 60 -ErrorAction SilentlyContinue
+      - name: Publicar pre-release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = "dist\AutoPrompter-Setup.exe", "dist\AutoPrompter-portatil.zip", "dist\auto-prompter-windows.zip"
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @assets --clobber
+          } else {
+            gh release create $env:TAG @assets --prerelease --target $env:GITHUB_SHA --title "Auto Prompter v1.1.2 Windows (beta): instalador" --notes-file windows\notas-release.md
+          }
