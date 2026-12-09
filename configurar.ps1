@@ -23,7 +23,16 @@ Write-Host "Deixe o endereço em branco para usar o processador deste computador
 if ($atual) { Write-Host "Endereço atual: $atual" }
 $url = (Read-Host "Endereço").Trim()
 $tok = ""
-if ($url) { $tok = (Read-Host "Token").Trim() }
+# aceita o endereço colado com aspas, vírgula ou dentro do JSON inteiro: fica só o https://...
+if ($url -match 'https?://[^\s"'',]+') { $url = $Matches[0].TrimEnd('/') } elseif ($url) {
+    Write-Host "Isso não parece um endereço (precisa começar com https://). Rode de novo." -ForegroundColor Red
+    Read-Host "Aperte Enter para fechar"; exit 1
+}
+if ($url) {
+    $tok = (Read-Host "Token").Trim()
+    if ($tok -match '"whisper_token"\s*:\s*"([^"]+)"') { $tok = $Matches[1] }
+    $tok = $tok.Trim('"', "'", ',', ' ')
+}
 $cfg.Remove("whisper_remoto"); $cfg.Remove("whisper_token")
 if ($url -and $tok) { $cfg["whisper_remoto"] = $url; $cfg["whisper_token"] = $tok }
 [IO.File]::WriteAllText($arq, ($cfg | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
